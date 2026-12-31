@@ -48,9 +48,9 @@ table{width:100%;border-collapse:collapse;background:#fff}th,td{padding:9px;bord
   <span style="flex:1"></span>
   <input id="cloudEmail" type="email" placeholder="ইমেইল" style="padding:8px;max-width:190px">
   <input id="cloudPassword" type="password" placeholder="পাসওয়ার্ড" style="padding:8px;max-width:150px">
-  <button type="button" onclick="cloudSignIn()" style="padding:8px 12px">লগইন</button>
-  <button type="button" onclick="cloudSignUp()" style="padding:8px 12px">নতুন অ্যাকাউন্ট</button>
-  <button type="button" onclick="cloudSignOut()" style="padding:8px 12px">লগআউট</button>
+  <button id="cloudLoginBtn" type="button" onclick="cloudSignIn()" style="padding:8px 12px">লগইন</button>
+  <button id="cloudSignupBtn" type="button" onclick="cloudSignUp()" style="padding:8px 12px">নতুন অ্যাকাউন্ট</button>
+  <button id="cloudLogoutBtn" type="button" onclick="cloudSignOut()" style="padding:8px 12px;display:none">লগআউট</button>
 </div>
 
 <main>
@@ -118,18 +118,23 @@ function cloudStatus(message, good=false) {
   const el=document.getElementById('cloudStatus');
   if(el){el.textContent=message;el.style.color=good?'#16834a':'#b45309';}
 }
+function updateCloudAuthUI(){
+  const loggedIn=!!cloudUser;
+  ['cloudEmail','cloudPassword','cloudLoginBtn','cloudSignupBtn'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display=loggedIn?'none':'';});
+  const out=document.getElementById('cloudLogoutBtn');if(out)out.style.display=loggedIn?'':'none';
+}
 function cloudInit(){
   if(!window.supabase || !window.supabase.createClient){cloudStatus('ইন্টারনেট/CDN সংযোগ নেই; লোকাল মোডে চলছে');return;}
   cloudClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
   cloudClient.auth.onAuthStateChange((event,session)=>{
     cloudUser=session?.user||null;
+    updateCloudAuthUI();
     if(cloudUser){cloudStatus('লগইন: '+(cloudUser.email||'সফল')+' — সিঙ্ক হচ্ছে...',true);setTimeout(cloudLoadFromCloud,0);}
     else cloudStatus('লগইন করুন; আপাতত ডেটা এই ডিভাইসে সেভ হচ্ছে');
   });
   cloudClient.auth.getSession().then(({data,error})=>{
     if(error)cloudStatus('Auth সমস্যা: '+error.message);
-    else if(data.session){cloudUser=data.session.user;cloudLoadFromCloud();}
-    else cloudStatus('লগইন করুন; আপাতত ডেটা এই ডিভাইসে সেভ হচ্ছে');
+    else {cloudUser=data.session?.user||null;updateCloudAuthUI();if(cloudUser)cloudLoadFromCloud();else cloudStatus('লগইন করুন; আপাতত ডেটা এই ডিভাইসে সেভ হচ্ছে');}
   });
 }
 async function cloudSignIn(){
@@ -153,8 +158,17 @@ async function cloudLoadFromCloud(){
   cloudStatus('ক্লাউড থেকে ডেটা নিচ্ছে...');
   const {data,error}=await cloudClient.from('pos_data').select('data,updated_at').eq('user_id',cloudUser.id).maybeSingle();
   if(error){cloudStatus('ডেটাবেজ সেটআপ বাকি: '+error.message);return;}
-  if(data&&data.data){db=data.data;localStorage.setItem(KEY,JSON.stringify(db));renderAll();cloudStatus('সিঙ্ক সম্পন্ন ✓',true);}
-  else await cloudWrite();
+  if(data&&data.data){
+    const cloudData=data.data,localData=db||{};
+    ['products','customers','sales','purchases'].forEach(key=>{
+      const byId=new Map();
+      (Array.isArray(cloudData[key])?cloudData[key]:[]).forEach(item=>{if(item&&item.id!=null)byId.set(String(item.id),item);});
+      (Array.isArray(localData[key])?localData[key]:[]).forEach(item=>{if(item&&item.id!=null&&!byId.has(String(item.id)))byId.set(String(item.id),item);});
+      cloudData[key]=Array.from(byId.values());
+    });
+    db={...cloudData,...localData,...Object.fromEntries(['products','customers','sales','purchases'].map(key=>[key,Array.from(new Map([...(Array.isArray(cloudData[key])?cloudData[key]:[]),...(Array.isArray(localData[key])?localData[key]:[])].filter(x=>x&&x.id!=null).map(x=>[String(x.id),x])).values())]))};
+    localStorage.setItem(KEY,JSON.stringify(db));renderAll();await cloudWrite();
+  } else await cloudWrite();
 }
 function queueCloudSync(){
   if(!cloudUser||!cloudClient){cloudPending=true;return;}
