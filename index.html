@@ -21,16 +21,16 @@ const SUPABASE_URL='https://xqwptmhesiehnqivulta.supabase.co';
 const SUPABASE_KEY='sb_publishable_dXerRyMrdgZRBcomk8dobA_KUahZ5YK';
 const client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const blank=()=>({products:[],sales:[],customers:[],purchases:[]});
-let db=JSON.parse(localStorage.getItem('alm_pos_data')||'null')||blank(), user=null, syncing=false, timer=null;
+let db=JSON.parse(localStorage.getItem('alm_pos_data_v3')||'null')||blank(), user=null, syncing=false, timer=null;
 const el=id=>document.getElementById(id), money=n=>'৳'+Number(n||0).toLocaleString('en-BD');
-function persist(){localStorage.setItem('alm_pos_data',JSON.stringify(db));render();scheduleSync()}
+function persist(){localStorage.setItem('alm_pos_data_v3',JSON.stringify(db));render();scheduleSync()}
 function status(t){el('sync').textContent='Cloud Sync: '+t}
 function msg(t){el('authmsg').textContent=t;el('authmsg').classList.remove('hidden')}
 async function signup(){const email=el('email').value.trim(),password=el('password').value;if(!email||password.length<6)return msg('সঠিক ইমেইল দিন এবং কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড লিখুন।');const {data,error}=await client.auth.signUp({email,password});if(error)return msg(error.message);if(data.session){user=data.user;await start()}else msg('ইমেইলে নিশ্চিতকরণ লিংক পাঠানো হয়েছে। ইমেইল যাচাই করে লগইন করুন।')}
 async function login(){const {data,error}=await client.auth.signInWithPassword({email:el('email').value.trim(),password:el('password').value});if(error)return msg('ইমেইল বা পাসওয়ার্ড সঠিক হয়নি।');user=data.user;await start()}
 async function logout(){await client.auth.signOut();user=null;el('app').classList.add('hidden');el('auth').classList.remove('hidden');status('লগইন করুন; আপাতত ডেটা এই ডিভাইসে সেভ হচ্ছে')}
 async function start(){el('auth').classList.add('hidden');el('app').classList.remove('hidden');el('who').textContent='লগইন: '+user.email;status('ক্লাউড থেকে ডেটা আনা হচ্ছে...');await pull();render()}
-async function pull(){if(!user)return;const {data,error}=await client.from('pos_data').select('data').eq('user_id',user.id).maybeSingle();if(error){status('সিঙ্ক সমস্যা');return}if(data&&data.data){const cloud=data.data;for(const k of ['products','sales','customers','purchases']){const map=new Map((cloud[k]||[]).map(x=>[x.id,x]));(db[k]||[]).forEach(x=>map.set(x.id,x));db[k]=[...map.values()]}await push()}else await push();localStorage.setItem('alm_pos_data',JSON.stringify(db));status('সিঙ্ক সম্পন্ন')}
+async function pull(){if(!user)return;const {data,error}=await client.from('pos_data').select('data').eq('user_id',user.id).maybeSingle();if(error){status('সিঙ্ক সমস্যা');return}if(data&&data.data){const cloud=data.data;for(const k of ['products','sales','customers','purchases']){const map=new Map((cloud[k]||[]).map(x=>[x.id,x]));(db[k]||[]).forEach(x=>map.set(x.id,x));db[k]=[...map.values()]}await push()}else await push();localStorage.setItem('alm_pos_data_v3',JSON.stringify(db));status('সিঙ্ক সম্পন্ন')}
 async function push(){if(!user||syncing)return;syncing=true;status('সিঙ্ক হচ্ছে...');const {error}=await client.from('pos_data').upsert({user_id:user.id,data:db,updated_at:new Date().toISOString()},{onConflict:'user_id'});syncing=false;status(error?'সিঙ্ক হয়নি — ইন্টারনেট দেখুন':'সিঙ্ক সম্পন্ন')}
 function scheduleSync(){if(!user)return;clearTimeout(timer);timer=setTimeout(push,900)}
 function show(id){document.querySelectorAll('.view').forEach(x=>x.classList.add('hidden'));el(id).classList.remove('hidden');render()}
